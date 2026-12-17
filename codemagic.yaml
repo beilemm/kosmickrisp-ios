@@ -19,7 +19,7 @@ workflows:
           python -c 'import sys, mako, yaml, packaging; print(sys.version)'
           git clone --depth 1 https://gitlab.freedesktop.org/mesa/mesa.git
           cd mesa
-          meson setup host -Dvulkan-drivers= -Dgallium-drivers= -Dplatforms= -Dopengl=false -Dglx=disabled -Dmesa-clc=enabled -Dinstall-mesa-clc=true --prefix="$PWD/tools"
+          meson setup host -Dbuildtype=release -Dvulkan-drivers=kosmickrisp -Dgallium-drivers= -Dplatforms=macos -Dopengl=false -Dglx=disabled -Dmesa-clc=enabled -Dinstall-mesa-clc=true -Dprecomp-compiler=enabled -Dinstall-precomp-compiler=true --prefix="$PWD/tools"
           meson install -C host
           export PATH="$PWD/tools/bin:$PATH"
           F=src/vulkan/wsi/wsi_common_metal_layer.m
@@ -39,7 +39,7 @@ workflows:
           cpu = 'arm64'
           endian = 'little'
           EOF
-          meson setup ios --cross-file ios.ini -Dbuildtype=release -Dvulkan-drivers=kosmickrisp -Dgallium-drivers= -Dplatforms=macos -Dopengl=false -Dglx=disabled -Dmesa-clc=system -Dzstd=disabled
+          meson setup ios --cross-file ios.ini -Dbuildtype=release -Dvulkan-drivers=kosmickrisp -Dgallium-drivers= -Dplatforms=macos -Dopengl=false -Dglx=disabled -Dmesa-clc=system -Dprecomp-compiler=system -Dzstd=disabled
           rc=0
           ninja -C ios -k 0 > ../build.log 2>&1 || rc=$?
           if [ "$rc" -ne 0 ]; then
