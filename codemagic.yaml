@@ -11,7 +11,7 @@ workflows:
           brew install meson ninja bison flex llvm libclc spirv-llvm-translator spirv-tools pkgconf openjdk
           /opt/homebrew/bin/python3.14 -m venv venv
           venv/bin/pip install mako pyyaml packaging
-      - name: Build v7
+      - name: Build v8
         script: |
           set -e
           PATH=$(echo "$PATH" | tr ':' '\n' | grep -v '/.pyenv' | paste -sd: -)
@@ -49,13 +49,28 @@ workflows:
           PY
           cat >> src/kosmickrisp/vulkan/kk_instance.c <<'CEOF'
 
+          #include <stdio.h>
+          #include <string.h>
+          static VKAPI_ATTR VkResult VKAPI_CALL
+          kk_loaderless_enumerate_layers(uint32_t *pPropertyCount, VkLayerProperties *pProperties)
+          {
+             (void)pProperties;
+             *pPropertyCount = 0;
+             return VK_SUCCESS;
+          }
           /* Loaderless use: LWJGL dlopens this driver directly and looks up this symbol. */
           VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vk_icdGetInstanceProcAddr(VkInstance instance, const char *pName);
           __attribute__((visibility("default"), used)) VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance instance, const char *pName);
           __attribute__((visibility("default"), used)) VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL
           vkGetInstanceProcAddr(VkInstance instance, const char *pName)
           {
-             return vk_icdGetInstanceProcAddr(instance, pName);
+             PFN_vkVoidFunction fn = vk_icdGetInstanceProcAddr(instance, pName);
+             if (fn == NULL && pName != NULL && instance == NULL) {
+                fprintf(stderr, "[KK] global function not provided by driver: %s\n", pName);
+                if (strcmp(pName, "vkEnumerateInstanceLayerProperties") == 0)
+                   return (PFN_vkVoidFunction)kk_loaderless_enumerate_layers;
+             }
+             return fn;
           }
           CEOF
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
