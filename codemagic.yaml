@@ -1,0 +1,82 @@
+workflows:
+  kosmickrisp-ios:
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: latest
+    scripts:
+      - name: Deps
+        script: |
+          set -e
+          brew install meson ninja bison flex llvm libclc spirv-llvm-translator spirv-tools pkgconf openjdk
+          python3 -m venv venv
+          venv/bin/pip install mako pyyaml packaging
+      - name: Build
+        script: |
+          set -e
+          export PATH="$PWD/venv/bin:$(brew --prefix llvm)/bin:$(brew --prefix bison)/bin:$(brew --prefix flex)/bin:$PATH"
+          git clone --depth 1 https://gitlab.freedesktop.org/mesa/mesa.git
+          cd mesa
+          meson setup host -Dvulkan-drivers= -Dgallium-drivers= -Dplatforms= -Dopengl=false -Dglx=disabled -Dmesa-clc=enabled -Dinstall-mesa-clc=true --prefix="$PWD/tools"
+          meson install -C host
+          export PATH="$PWD/tools/bin:$PATH"
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          cat > ios.ini <<EOF
+          [binaries]
+          c = ['clang', '-target', 'arm64-apple-ios26.0', '-isysroot', '$SDK']
+          cpp = ['clang++', '-target', 'arm64-apple-ios26.0', '-isysroot', '$SDK']
+          objc = ['clang', '-target', 'arm64-apple-ios26.0', '-isysroot', '$SDK']
+          ar = 'ar'
+          strip = 'strip'
+          [host_machine]
+          system = 'darwin'
+          cpu_family = 'aarch64'
+          cpu = 'arm64'
+          endian = 'little'
+          EOF
+          meson setup ios --cross-file ios.ini -Dbuildtype=release -Dvulkan-drivers=kosmickrisp -Dgallium-drivers= -Dplatforms=macos -Dopengl=false -Dglx=disabled -Dmesa-clc=system -Dzstd=disabled
+          ninja -C ios
+      - name: Package jar
+        script: |
+          set -e
+          J="$(brew --prefix openjdk)/bin"
+          D=$(find "$PWD/mesa/ios" -name 'libvulkan_kosmickrisp.dylib' | head -1)
+          test -n "$D"
+          otool -L "$D"
+          mkdir -p stub/net/fabricmc/loader/api/entrypoint src/kk out jar/natives
+          cat > stub/net/fabricmc/loader/api/entrypoint/PreLaunchEntrypoint.java <<'EOF'
+          package net.fabricmc.loader.api.entrypoint;
+          public interface PreLaunchEntrypoint { void onPreLaunch(); }
+          EOF
+          cat > src/kk/KK.java <<'EOF'
+          package kk;
+          import java.io.*;
+          import java.nio.file.*;
+          import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
+          public class KK implements PreLaunchEntrypoint {
+            public void onPreLaunch() {
+              try (InputStream in = KK.class.getResourceAsStream("/natives/kk.dylib")) {
+                Path p = Files.createTempFile("kosmickrisp", ".dylib");
+                Files.copy(in, p, StandardCopyOption.REPLACE_EXISTING);
+                System.setProperty("org.lwjgl.vulkan.libname", p.toString());
+                System.out.println("[KK] " + p);
+              } catch (Exception e) { throw new RuntimeException(e); }
+            }
+          }
+          EOF
+          "$J/javac" --release 21 -d out $(find stub src -name '*.java')
+          cp -R out/kk jar/
+          cp "$D" jar/natives/kk.dylib
+          codesign --force --sign - --timestamp=none jar/natives/kk.dylib
+          codesign --verify --verbose=2 jar/natives/kk.dylib
+          codesign -dvv jar/natives/kk.dylib
+          cat > jar/fabric.mod.json <<'EOF'
+          {"schemaVersion":1,"id":"kosmickrisp_ios","version":"0.1.0",
+           "environment":"client",
+           "entrypoints":{"preLaunch":["kk.KK"]}}
+          EOF
+          "$J/jar" cf kosmickrisp-ios-0.1.0.jar -C jar .
+    artifacts:
+      - kosmickrisp-ios-0.1.0.jar
+      - mesa/ios/**/*.dylib
+      - mesa/ios/meson-logs/*.txt
