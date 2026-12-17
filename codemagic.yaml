@@ -11,7 +11,7 @@ workflows:
           brew install meson ninja bison flex llvm libclc spirv-llvm-translator spirv-tools pkgconf openjdk
           /opt/homebrew/bin/python3.14 -m venv venv
           venv/bin/pip install mako pyyaml packaging
-      - name: Build v6
+      - name: Build v7
         script: |
           set -e
           PATH=$(echo "$PATH" | tr ':' '\n' | grep -v '/.pyenv' | paste -sd: -)
@@ -47,6 +47,17 @@ workflows:
                       n += 1
           assert n, 'mach_vm.h include not found'
           PY
+          cat >> src/kosmickrisp/vulkan/kk_instance.c <<'CEOF'
+
+          /* Loaderless use: LWJGL dlopens this driver directly and looks up this symbol. */
+          VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vk_icdGetInstanceProcAddr(VkInstance instance, const char *pName);
+          __attribute__((visibility("default"), used)) VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance instance, const char *pName);
+          __attribute__((visibility("default"), used)) VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL
+          vkGetInstanceProcAddr(VkInstance instance, const char *pName)
+          {
+             return vk_icdGetInstanceProcAddr(instance, pName);
+          }
+          CEOF
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           cat > ios.ini <<EOF
           [binaries]
@@ -76,6 +87,7 @@ workflows:
           D=$(find "$PWD/mesa/ios" -name 'libvulkan_kosmickrisp.dylib' | head -1)
           test -n "$D"
           otool -L "$D"
+          nm -gU "$D" | grep -E ' _vkGetInstanceProcAddr$' || { echo "vkGetInstanceProcAddr is not exported"; exit 1; }
           mkdir -p stub/net/fabricmc/loader/api/entrypoint src/kk out jar/natives
           cat > stub/net/fabricmc/loader/api/entrypoint/PreLaunchEntrypoint.java <<'EOF'
           package net.fabricmc.loader.api.entrypoint;
