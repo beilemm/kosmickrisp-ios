@@ -22,6 +22,9 @@ workflows:
           meson setup host -Dvulkan-drivers= -Dgallium-drivers= -Dplatforms= -Dopengl=false -Dglx=disabled -Dmesa-clc=enabled -Dinstall-mesa-clc=true --prefix="$PWD/tools"
           meson install -C host
           export PATH="$PWD/tools/bin:$PATH"
+          F=src/vulkan/wsi/wsi_common_metal_layer.m
+          perl -0pi -e 's/([ \t]*[\w.>-]+\.displaySyncEnabled\s*=[^;]*;)/#if TARGET_OS_OSX\n$1\n#else\n(void)enable_immediate;\n#endif/g; s/\A/#include <TargetConditionals.h>\n/' "$F"
+          grep -n -B2 -A4 displaySyncEnabled "$F"
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           cat > ios.ini <<EOF
           [binaries]
@@ -37,7 +40,7 @@ workflows:
           endian = 'little'
           EOF
           meson setup ios --cross-file ios.ini -Dbuildtype=release -Dvulkan-drivers=kosmickrisp -Dgallium-drivers= -Dplatforms=macos -Dopengl=false -Dglx=disabled -Dmesa-clc=system -Dzstd=disabled
-          ninja -C ios
+          ninja -C ios -k 0
       - name: Package jar
         script: |
           set -e
