@@ -11,7 +11,7 @@ workflows:
           brew install meson ninja bison flex llvm libclc spirv-llvm-translator spirv-tools pkgconf openjdk
           /opt/homebrew/bin/python3.14 -m venv venv
           venv/bin/pip install mako pyyaml packaging
-      - name: Build
+      - name: Build v6
         script: |
           set -e
           PATH=$(echo "$PATH" | tr ':' '\n' | grep -v '/.pyenv' | paste -sd: -)
@@ -25,6 +25,28 @@ workflows:
           F=src/vulkan/wsi/wsi_common_metal_layer.m
           perl -0pi -e 's/([ \t]*[\w.>-]+\.displaySyncEnabled\s*=[^;]*;)/#if TARGET_OS_OSX\n$1\n#else\n(void)enable_immediate;\n#endif/g; s/\A/#include <TargetConditionals.h>\n/' "$F"
           grep -n -B2 -A4 displaySyncEnabled "$F"
+          python - <<'PY'
+          import pathlib
+          inc = '#include <mach/mach_vm.h>'
+          new = """#include <TargetConditionals.h>
+          #if TARGET_OS_OSX
+          #include <mach/mach_vm.h>
+          #else
+          #include <mach/mach.h>
+          extern kern_return_t mach_vm_deallocate(vm_map_t, mach_vm_address_t, mach_vm_size_t);
+          extern kern_return_t mach_vm_map(vm_map_t, mach_vm_address_t *, mach_vm_size_t, mach_vm_offset_t, int, mem_entry_name_port_t, memory_object_offset_t, boolean_t, vm_prot_t, vm_prot_t, vm_inherit_t);
+          extern kern_return_t mach_vm_remap(vm_map_t, mach_vm_address_t *, mach_vm_size_t, mach_vm_offset_t, int, vm_map_t, mach_vm_address_t, boolean_t, vm_prot_t *, vm_prot_t *, vm_inherit_t);
+          #endif"""
+          n = 0
+          for f in pathlib.Path('src/kosmickrisp').rglob('*'):
+              if f.suffix in ('.c', '.h', '.m'):
+                  t = f.read_text()
+                  if inc in t:
+                      f.write_text(t.replace(inc, new))
+                      print('patched', f)
+                      n += 1
+          assert n, 'mach_vm.h include not found'
+          PY
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           cat > ios.ini <<EOF
           [binaries]
