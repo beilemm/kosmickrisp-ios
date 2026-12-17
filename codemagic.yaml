@@ -9,12 +9,14 @@ workflows:
         script: |
           set -e
           brew install meson ninja bison flex llvm libclc spirv-llvm-translator spirv-tools pkgconf openjdk
-          python3 -m venv venv
+          /opt/homebrew/bin/python3.14 -m venv venv
           venv/bin/pip install mako pyyaml packaging
       - name: Build
         script: |
           set -e
+          PATH=$(echo "$PATH" | tr ':' '\n' | grep -v '/.pyenv' | paste -sd: -)
           export PATH="$PWD/venv/bin:$(brew --prefix llvm)/bin:$(brew --prefix bison)/bin:$(brew --prefix flex)/bin:$PATH"
+          python -c 'import sys, mako, yaml, packaging; print(sys.version)'
           git clone --depth 1 https://gitlab.freedesktop.org/mesa/mesa.git
           cd mesa
           meson setup host -Dvulkan-drivers= -Dgallium-drivers= -Dplatforms= -Dopengl=false -Dglx=disabled -Dmesa-clc=enabled -Dinstall-mesa-clc=true --prefix="$PWD/tools"
