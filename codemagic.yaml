@@ -40,7 +40,13 @@ workflows:
           endian = 'little'
           EOF
           meson setup ios --cross-file ios.ini -Dbuildtype=release -Dvulkan-drivers=kosmickrisp -Dgallium-drivers= -Dplatforms=macos -Dopengl=false -Dglx=disabled -Dmesa-clc=system -Dzstd=disabled
-          ninja -C ios -k 0
+          rc=0
+          ninja -C ios -k 0 > ../build.log 2>&1 || rc=$?
+          if [ "$rc" -ne 0 ]; then
+            echo "===== FAILURES (ninja exit $rc) ====="
+            grep -E -A15 '^FAILED:|error:|Killed' ../build.log | tail -n 250
+            exit "$rc"
+          fi
       - name: Package jar
         script: |
           set -e
@@ -82,6 +88,7 @@ workflows:
           EOF
           "$J/jar" cf kosmickrisp-ios-0.1.0.jar -C jar .
     artifacts:
+      - build.log
       - kosmickrisp-ios-0.1.0.jar
       - mesa/ios/**/*.dylib
       - mesa/ios/meson-logs/*.txt
